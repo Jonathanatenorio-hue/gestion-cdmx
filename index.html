@@ -403,6 +403,13 @@ main>.tabs button.on{background:var(--card);color:var(--txt);box-shadow:0 1px 3p
 .tv-volver{border:none;background:none;color:var(--teal);font:inherit;font-size:12.5px;cursor:pointer;padding:0;margin-bottom:6px}
 .dash.tv .tile.tv-g,.dash.tv .tile.tv-proy,.dash.tv .tile.tv-meta{cursor:default}
 .dash.tv .tile.tv-g:hover,.dash.tv .tile.tv-proy:hover,.dash.tv .tile.tv-meta:hover{transform:none;box-shadow:var(--sh)}
+.vd-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 18px;margin-bottom:8px}
+.vd-k small{display:block;font-size:12px;color:var(--txt-3);margin-bottom:3px}
+.vd-k b{display:block;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.15}
+.vd-k b em{font-style:normal;font-size:14px;color:var(--txt-3);font-weight:500}
+.vd-k span{display:block;font-size:12px;color:var(--txt-2);margin-top:3px;line-height:1.35}
+.vd-ley{grid-auto-flow:column;justify-content:start;gap:16px;margin-top:10px;flex-wrap:wrap}
+@media(max-width:700px){.vd-ley{grid-auto-flow:row}}
 .tv-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .tv-h b{font-size:14px;font-weight:600} .tv-h span{font-size:11.5px;color:var(--txt-3)}
 .tv-c{position:relative;width:100%;min-width:0}
@@ -9519,11 +9526,166 @@ async function vistaTableroVentas(){
   document.querySelectorAll('[data-ag]').forEach(b=>b.onclick=()=>{ t.emp=Number(b.dataset.ag); t.empNom=b.dataset.nom; vistaTableroVentas(); });
   document.querySelectorAll('[data-sup]').forEach(b=>b.onclick=()=>{ t.sup=b.dataset.sup; vistaTableroVentas(); });
   if(window.Chart) pintarGraficasTablero(r,k,{desde,hasta,alc,t});
+  if(alc==='todo'&&S.direccion&&window.Chart){ const dsh=document.querySelector('.dash.tv'); if(dsh){ dsh.insertAdjacentHTML('afterbegin','<div class="tile w12 tv-g" id="tv-diaria" style="cursor:default"></div>'); pintarVistaDiaria(); } }
   if(alc==='agente') pintarListaAgente(r);
   if(desde.slice(0,7)===hasta.slice(0,7)){
     if(alc==='agente') pintarComision(esAg?null:t.emp, desde, esAg);
     else pintarTramosEquipo(desde);
   }
+}
+
+/* =========================================================================
+   VISTA DIARIA Y SEMANAL (SQL 198)
+   Programadas = pasaron a Back Office en Global ese día · Activadas = Terminadas
+   del reporte de Ventas · Canceladas · y el cuadre contra lo aprobado en la plataforma
+   ========================================================================= */
+const VD_MET={programadas:['Programadas','pasaron a Back Office en Global'],activadas:['Activadas','terminadas en el reporte de Ventas'],canceladas:['Canceladas','PT cancelados en Global']};
+async function pintarVistaDiaria(){
+  const el=$('#tv-diaria'); if(!el) return;
+  const h=hoyMexico();
+  const t=S.vd||(S.vd={mes:h.slice(0,7),tab:'dia',met:'programadas'});
+  el.innerHTML='<div class="tv-h"><b>Vista diaria y semanal</b><span>Cargando…</span></div>';
+  const {data:r,error}=await sb.rpc('ventas_por_dia',{p_mes:t.mes});
+  if(error){ el.innerHTML=`<div class="tv-h"><b>Vista diaria y semanal</b></div><div class="empty" style="padding:18px">${esc(error.message)}</div>`; return; }
+  const C=coloresGraf(), met=t.met, D=(r.dias||[]).map(x=>({...x,n:Number(x[met]||0)}));
+  const fest=new Set(r.festivos||[]), hoy=r.hoy;
+  const dow=s=>new Date(s+'T12:00:00').getDay();
+  // Días de operación: lunes a viernes sin festivos, más cualquier día en que sí se vendió (festivo o sábado trabajado)
+  const habil=x=>{ const w=dow(x.fecha); return Number(x.programadas)>0||(w>=1&&w<=5&&!fest.has(x.fecha)); };
+  const H=D.filter(habil);
+  const enGraf=x=>habil(x)||x.n>0;
+  const hastaHoy=H.filter(x=>x.fecha<hoy||(x.fecha===hoy&&x.n>0));
+  const quedan=H.filter(x=>x.fecha>hoy||(x.fecha===hoy&&!x.n)).length;
+  const total=D.reduce((a,x)=>a+x.n,0);
+  const metaExp=r.meta?.[met]??null, metaAg=r.meta_agentes!=null?Number(r.meta_agentes):null;
+  const meta=met==='canceladas'?null:metaExp;
+  const habTot=H.length||1, prom=hastaHoy.length?total/hastaHoy.length:0, ritmo=meta?meta/habTot:null;
+  const cumplen=ritmo?hastaHoy.filter(x=>x.n>=ritmo).length:null;
+  const maxD=hastaHoy.reduce((a,x)=>x.n>(a?.n??-1)?x:a,null);
+  const proy=Math.round(total+prom*quedan), necesita=meta&&quedan?Math.max(0,(meta-total)/quedan):null;
+  const mesNom=m=>new Date(m+'-15T12:00:00').toLocaleDateString('es-MX',{month:'long',year:'numeric'});
+  const meses=[]; { const a=new Date('2026-08-15T12:00:00'), f=new Date(h.slice(0,7)+'-15T12:00:00'); while(a<=f){ meses.unshift(a.toISOString().slice(0,7)); a.setMonth(a.getMonth()+1); } }
+  const dm=s=>{ const d=new Date(s+'T12:00:00'); return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'); };
+  const progTot=D.reduce((a,x)=>a+Number(x.programadas||0),0), monto=D.reduce((a,x)=>a+Number(x.monto||0),0);
+  const cargas=`Detalle cargado ${r.carga?.detalle?fh(r.carga.detalle):'—'} · Ventas ${r.carga?.ventas?fh(r.carga.ventas):'—'}`;
+
+  const kpis=[
+    ['Promedio por día hábil', prom.toFixed(1), `${hastaHoy.length} días con operación`],
+    ritmo!=null?['Ritmo objetivo', ritmo.toFixed(1), `<span style="color:${prom>=ritmo?'var(--ok)':'var(--bad)'}">${prom>=ritmo?'+':''}${(prom-ritmo).toFixed(1)} por día ${prom>=ritmo?'arriba':'abajo'} de la meta</span>`]
+      :['Ritmo objetivo','—', met==='canceladas'?'no aplica':(S.direccion?'pon la meta del mes':'sin meta del mes')],
+    cumplen!=null?['Días que cumplen', `${cumplen} <em>de ${hastaHoy.length}</em>`, `${pct(cumplen,hastaHoy.length)}% llegan a ${ritmo.toFixed(1)} al día`]
+      :['Días que cumplen','—',''],
+    [`Total ${VD_MET[met][0].toLowerCase()}`, meta?`${total} <em>/ ${meta}</em>`:String(total),
+      meta?`${pct(total,meta)}% de la meta`:met==='canceladas'?`${pct(total,progTot+total)}% de lo programado`:''],
+    ['Máximo en un día', maxD?String(maxD.n):'—', maxD?dm(maxD.fecha):''],
+    met==='activadas'?['Monto activado', money(monto).replace('.00',''), 'renta de las terminadas']
+      :quedan&&met!=='canceladas'?['Si sigue igual cierra en', String(proy), necesita!=null?`necesita ${necesita.toFixed(1)} al día los ${quedan} días que quedan`:`quedan ${quedan} días hábiles`]
+      :['Días hábiles', String(habTot), mesNom(t.mes)]
+  ];
+
+  el.innerHTML=`
+    <div class="tv-h"><b>Vista diaria y semanal</b><span>${esc(cargas)}</span></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+      <div class="tv-chips">${[['dia','Diaria'],['sem','Semanal']].map(([k,l])=>`<button data-vdt="${k}" class="${t.tab===k?'on':''}">${l}</button>`).join('')}</div>
+      <select id="vd-mes" style="padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);font:inherit;font-size:13px">${meses.map(m=>`<option value="${m}" ${m===t.mes?'selected':''}>${esc(mesNom(m))}</option>`).join('')}</select>
+      <div class="tv-chips">${Object.entries(VD_MET).map(([k,v])=>`<button data-vdm="${k}" class="${met===k?'on':''}" title="${esc(v[1])}">${v[0]}</button>`).join('')}</div>
+      ${S.direccion&&met!=='canceladas'?`<button class="btn btn-sm" id="vd-meta" style="margin-left:auto">${metaExp!=null?`Meta de ${VD_MET[met][0].toLowerCase()}: ${metaExp} ✎`:'Poner meta del mes'}</button>`:''}
+    </div>
+    <div class="vd-k">${kpis.map(([a,b,c])=>`<div><small>${a}</small><b>${b}</b><span>${c}</span></div>`).join('')}</div>
+    <div class="tv-c" style="height:280px;margin-top:6px"><canvas id="g-vd"></canvas></div>
+    <div class="leyenda vd-ley" id="vd-ley"></div>
+    ${met==='activadas'?`<div style="font-size:12px;color:var(--txt-3);margin-top:8px">Global termina las ventas por tandas: hay días con muchas activadas y días en cero. Para el ritmo diario de ventas usa Programadas.</div>`:''}
+    <div id="vd-abajo" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-top:18px"></div>`;
+
+  /* ---- gráfica ---- */
+  let lab=[], val=[], tips=[], metaSerie=[], necSerie=[];
+  if(t.tab==='dia'){
+    const vis=D.filter(x=>enGraf(x)&&x.fecha<=hoy);
+    let acum=0;
+    vis.forEach(x=>{ const restantes=H.filter(y=>y.fecha>=x.fecha).length||1;
+      necSerie.push(meta&&restantes?Math.max(0,(meta-acum)/restantes):null); acum+=x.n;
+      lab.push(dm(x.fecha)); val.push(x.n); tips.push(x); metaSerie.push(ritmo); });
+  } else {
+    const sem={}; D.filter(enGraf).forEach(x=>{ const d=new Date(x.fecha+'T12:00:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); const k=d.toISOString().slice(0,10);
+      (sem[k]=sem[k]||{ini:x.fecha,fin:x.fecha,n:0,hab:0,dias:[]}); sem[k].fin=x.fecha; sem[k].n+=x.n; if(habil(x)) sem[k].hab++; sem[k].dias.push(x); });
+    Object.keys(sem).sort().filter(k=>sem[k].ini<=hoy).forEach(k=>{ const s=sem[k];
+      lab.push(`${dm(s.ini)}–${dm(s.fin)}`); val.push(s.n); tips.push(s); metaSerie.push(ritmo?Math.round(ritmo*s.hab*10)/10:null); necSerie.push(null); });
+  }
+  const promSerie=t.tab==='dia'?lab.map(()=>Math.round(prom*10)/10):lab.map(()=>val.length?Math.round(val.reduce((a,b)=>a+b,0)/val.length*10)/10:0);
+  const ds=[{type:'bar',label:VD_MET[met][0],data:val,backgroundColor:met==='canceladas'?C.cat[7]:C.cat[0],borderRadius:{topLeft:4,topRight:4},borderSkipped:'bottom',maxBarThickness:34,order:3},
+    {type:'line',label:t.tab==='dia'?'Promedio por día':'Promedio por semana',data:promSerie,borderColor:C.cat[1],borderWidth:2,pointRadius:0,pointHoverRadius:0,order:1}];
+  if(ritmo!=null) ds.push({type:'line',label:t.tab==='dia'?'Meta por día':'Meta de la semana',data:metaSerie,borderColor:C.bad,borderDash:[6,5],borderWidth:2,pointRadius:0,pointHoverRadius:0,order:2});
+  if(ritmo!=null&&t.tab==='dia') ds.push({type:'line',label:'Lo que se necesitaba al día',data:necSerie,borderColor:C.cat[6],borderDash:[2,4],borderWidth:2,pointRadius:3,pointHoverRadius:5,pointBackgroundColor:C.card,pointBorderColor:C.cat[6],order:0});
+  // la línea de "lo que se necesitaba" puede dispararse al final del mes: se corta para no aplastar las barras
+  const topY=Math.ceil(Math.max(1,...val,ritmo||0,...metaSerie.filter(x=>x!=null))*1.5);
+  grafica('g-vd',{type:'bar',data:{labels:lab,datasets:ds},
+    options:{layout:{padding:{right:6,top:4}},scales:ejes(C,{y:{max:topY}}),
+      plugins:{tooltip:{callbacks:{
+        title:it=>{ const x=tips[it[0].dataIndex]; return t.tab==='dia'?new Date(x.fecha+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'}):`Semana ${dm(x.ini)} – ${dm(x.fin)} · ${x.hab} días`; },
+        label:c=>` ${c.dataset.label}: ${typeof c.raw==='number'?(Number.isInteger(c.raw)?c.raw:c.raw.toFixed(1)):'—'}`,
+        afterBody:it=>{ if(t.tab!=='dia') return []; const x=tips[it[0].dataIndex];
+          return [x.plataforma!=null&&met==='programadas'?`En la plataforma: ${x.plataforma}${Number(x.plataforma)===Number(x.programadas)?' ✓ cuadra':' ⚠ no cuadra'}`:'',
+                  met==='activadas'&&Number(x.monto)?`Monto: ${money(x.monto)}`:''].filter(Boolean); }}}},
+      onClick:(e,els)=>{ if(!els.length||t.tab!=='dia'||met!=='programadas') return; abrirCuadreDia(tips[els[0].index].fecha); },
+      onHover:(e,els)=>{ e.native.target.style.cursor=els.length&&t.tab==='dia'&&met==='programadas'?'pointer':'default'; }}});
+  $('#vd-ley').innerHTML=ds.map(d=>`<div><i style="background:${d.type==='bar'?d.backgroundColor:'transparent'};${d.type==='line'?`border-top:2px ${d.borderDash?(d.borderDash[0]<3?'dotted':'dashed'):'solid'} ${d.borderColor};height:0;border-radius:0;width:16px`:''}"></i>${esc(d.label)}</div>`).join('')
+    +(t.tab==='dia'&&met==='programadas'?'<div style="color:var(--txt-3)">Toca un día para ver su cuadre</div>':'');
+
+  /* ---- abajo: cuadre con la plataforma + por agente ---- */
+  const desdeP=r.plataforma_desde;
+  const filasC=D.filter(x=>x.fecha>=desdeP&&x.fecha<=hoy&&(habil(x)||x.programadas||x.plataforma)).reverse();
+  const ag=(r.agentes||[]).filter(a=>a.programadas||a.activadas), mxA=Math.max(1,...ag.map(a=>Math.max(a.programadas,a.activadas)));
+  $('#vd-abajo').innerHTML=`
+    ${filasC.length?`<div><div class="tv-h"><b>Global contra la plataforma</b><span>Programadas del día vs aprobadas por mesa</span></div>
+      <div class="tw"><table><thead><tr><th>Día</th><th style="text-align:right">Global</th><th style="text-align:right">Plataforma</th><th></th></tr></thead><tbody>
+      ${filasC.map(x=>{ const ok=Number(x.plataforma)===Number(x.programadas);
+        return `<tr data-vdc="${x.fecha}" style="cursor:pointer"><td>${esc(new Date(x.fecha+'T12:00:00').toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'}))}</td>
+          <td style="text-align:right"><b>${x.programadas}</b></td><td style="text-align:right">${x.plataforma??'—'}</td>
+          <td>${x.fecha===hoy&&!x.programadas?'<span class="p">falta cargar Global</span>':ok?'<span class="p p-ok">✓ cuadra</span>':`<span class="p p-bad">${Number(x.plataforma)-Number(x.programadas)>0?'+':''}${Number(x.plataforma)-Number(x.programadas)}</span>`}</td></tr>`; }).join('')}
+      </tbody></table></div></div>`:''}
+    <div><div class="tv-h"><b>Por agente</b><span>${esc(mesNom(t.mes))} · programadas y activadas</span></div>
+      ${ag.length?`<div class="tv-lb">${ag.map(a=>`<div class="fila" style="grid-template-columns:minmax(110px,1.3fr) 2fr auto auto"><span class="nom" title="${esc(a.nombre)}">${esc(nomCorto(a.nombre))}</span>
+        <span style="display:grid;gap:3px"><span style="display:block;height:7px;border-radius:4px;width:${Math.max(2,a.programadas*100/mxA)}%;background:${C.cat[0]}"></span><span style="display:block;height:7px;border-radius:4px;width:${Math.max(a.activadas?2:0,a.activadas*100/mxA)}%;background:${C.cat[2]}"></span></span>
+        <b title="Programadas">${a.programadas}</b><small title="Activadas" style="color:var(--txt-2)">${a.activadas} act.</small></div>`).join('')}</div>
+        <div class="leyenda" style="grid-auto-flow:column;justify-content:start;margin-top:8px"><div><i style="background:${C.cat[0]}"></i>Programadas</div><div><i style="background:${C.cat[2]}"></i>Activadas</div></div>`
+      :'<div class="empty" style="padding:18px">Sin ventas en el mes.</div>'}</div>`;
+
+  /* ---- eventos ---- */
+  el.querySelectorAll('[data-vdt]').forEach(b=>b.onclick=()=>{ t.tab=b.dataset.vdt; pintarVistaDiaria(); });
+  el.querySelectorAll('[data-vdm]').forEach(b=>b.onclick=()=>{ t.met=b.dataset.vdm; pintarVistaDiaria(); });
+  $('#vd-mes').onchange=e=>{ t.mes=e.target.value; pintarVistaDiaria(); };
+  el.querySelectorAll('[data-vdc]').forEach(tr=>tr.onclick=()=>abrirCuadreDia(tr.dataset.vdc));
+  if($('#vd-meta')) $('#vd-meta').onclick=()=>{
+    const m=r.meta||{};
+    const ov=modalCaja('ov-vdm',`Meta de ${esc(mesNom(t.mes))}`,`
+      <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:10px">Con la meta del mes se calcula el ritmo por día (meta entre ${habTot} días hábiles) y lo que se necesita al día para llegar.${metaAg!=null?` La suma de las metas de los agentes de este mes es <b>${metaAg}</b>.`:''}</div>
+      <label>Programadas (pasan a Back Office)</label><input id="vdm-p" type="number" min="0" value="${m.programadas??''}" placeholder="${metaAg??''}" style="${ESTILO_CAMPO}">
+      <label style="margin-top:10px">Activadas (terminadas en Global)</label><input id="vdm-a" type="number" min="0" value="${m.activadas??''}" placeholder="${metaAg??''}" style="${ESTILO_CAMPO}">`,'Guardar');
+    $('#ov-vdm-ok').onclick=async()=>{ const num=v=>v===''?null:Math.max(0,parseInt(v,10));
+      const {error}=await sb.rpc('guardar_meta_operacion',{p_mes:t.mes,p_programadas:num($('#vdm-p').value),p_activadas:num($('#vdm-a').value)});
+      if(error) return toast(error.message,'bad'); ov.classList.remove('on'); toast('Meta guardada.','ok'); pintarVistaDiaria(); };
+  };
+}
+
+async function abrirCuadreDia(f){
+  const tit=new Date(f+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'});
+  const ov=modalCaja('ov-cdia',`Cuadre del ${esc(tit)}`,'<div class="empty" style="padding:20px">Cargando…</div>','Cerrar');
+  ov.querySelector('.md').style.maxWidth='940px';
+  $('#ov-cdia-ok').onclick=()=>ov.classList.remove('on');
+  const {data,error}=await sb.rpc('cuadre_dia',{p_fecha:f});
+  const b=ov.querySelector('.md-b');
+  if(error){ b.innerHTML=`<div class="empty">${esc(error.message)}</div>`; return; }
+  const R=data||[], vivos=R.filter(x=>x.global_bo&&!x.cancelada).length, pla=R.filter(x=>x.plataforma_aprobada&&x.plataforma_aprobada.startsWith(f.slice(8,10)+'/'+f.slice(5,7))).length;
+  const cls=x=>x.resultado==='Cuadra'?'p-ok':x.resultado.startsWith('Cancelada')?'':'p-bad';
+  b.innerHTML=`<div style="font-size:13px;margin-bottom:10px">Global pasó <b>${vivos}</b> a Back Office · la plataforma aprobó <b>${pla}</b>. ${R.every(x=>x.resultado==='Cuadra'||x.cancelada)?'<span class="p p-ok">✓ Todo cuadra</span>':'Abajo, primero lo que no cuadra.'}</div>
+    <div class="tw" style="max-height:60vh;overflow:auto"><table><thead><tr><th>PT · Folio</th><th>Cliente · Agente</th><th>Global</th><th>Plataforma</th><th></th></tr></thead><tbody>
+    ${R.map(x=>`<tr ${x.venta_id?`data-cdv="${x.venta_id}" style="cursor:pointer"`:''}><td class="mono" style="font-size:12.5px">${esc(x.pt||'')}<div style="color:var(--txt-3)">${esc(x.folio||'')}</div></td>
+      <td style="font-size:12.5px">${esc(x.cliente||'')}<div style="color:var(--txt-3)">${esc(nomCorto(x.agente||'sin agente'))}</div></td>
+      <td style="font-size:12px">${x.global_bo?`BO ${esc(x.global_bo)}`:''}<div style="color:var(--txt-3)">${esc(x.global_estatus||'')}</div></td>
+      <td style="font-size:12px">${esc(x.plataforma||'—')}<div style="color:var(--txt-3)">${x.plataforma_aprobada?'aprobada '+esc(x.plataforma_aprobada):''}</div></td>
+      <td><span class="p ${cls(x)}">${esc(x.resultado)}</span></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin movimiento ese día.</td></tr>'}
+    </tbody></table></div>`;
+  b.querySelectorAll('[data-cdv]').forEach(tr=>tr.onclick=()=>{ ov.classList.remove('on'); abrirVentaReg(Number(tr.dataset.cdv)); });
 }
 
 function htmlEquipo(r,k,o){
@@ -13384,7 +13546,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v106';
+const VERSION_APP='v107';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
