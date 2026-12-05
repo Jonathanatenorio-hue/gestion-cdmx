@@ -9530,7 +9530,7 @@ async function vistaTableroVentas(){
   if(alc==='agente') pintarListaAgente(r);
   if(desde.slice(0,7)===hasta.slice(0,7)){
     if(alc==='agente') pintarComision(esAg?null:t.emp, desde, esAg);
-    else pintarTramosEquipo(desde);
+    else { pintarComisionSup(desde); pintarTramosEquipo(desde); }
   }
 }
 
@@ -9732,6 +9732,7 @@ function htmlEquipo(r,k,o){
       ${agentes.length>15?`<button class="tv-mas" onclick="this.previousElementSibling.classList.toggle('corto');this.textContent=this.previousElementSibling.classList.contains('corto')?'Ver los ${agentes.length}':'Ver solo los primeros 15'">Ver los ${agentes.length}</button>`:''}</div>
     <div class="tile w4 tv-g"><div class="tv-h"><b>Ventas por día</b><span>${(r.dias||0)<=31?'Días hábiles del periodo':'Por semana'}</span></div><div class="tv-c" style="height:${Math.max(250,Math.min(15,agentes.length)*34-20)}px"><canvas id="g-dias"></canvas></div></div>
 
+    <div class="tile w12 tv-g" id="tv-comsup" style="display:none;cursor:default"></div>
     <div class="tile w12 tv-g" id="tv-tramos" style="display:none"></div>
     <div class="tile w6 tv-g"><div class="tv-h"><b>Marcas de equipo</b><span>${k.con_equipo} ventas con teléfono</span></div><div class="tv-c" style="height:230px"><canvas id="g-marcas"></canvas></div></div>
     <div class="tile w6 tv-g"><div class="tv-h"><b>Equipos más vendidos</b><span>Top 10 del periodo</span></div>${listaBarras(r.equipos||[],'Sin equipos en el periodo.')}</div>
@@ -9845,6 +9846,41 @@ async function pintarComision(emp, mes, esAg){
   el.querySelectorAll('[data-sim]').forEach(b=>b.onclick=()=>{ const p=b.dataset.sim; extra[p]=Math.max(0,(extra[p]||0)+Number(b.dataset.d)); $('#sim-'+p).textContent=extra[p]; sim(); });
   sim();
 }
+/* ---------- Comisión de supervisión (SQL 207) ---------- */
+async function pintarComisionSup(mes){
+  const el=$('#tv-comsup'); if(!el) return;
+  const {data:c,error}=await sb.rpc('comision_supervision',{p_emp:null,p_mes:mes});
+  if(error||!c||!c.aplica) return;
+  const yo=!S.direccion, tu=yo?'Tu':'Su', te=yo?'Te':'Le';
+  const nomMes=new Date(c.mes+'-15T12:00:00').toLocaleDateString('es-MX',{month:'long',year:'numeric'});
+  const T=c.tabulador||[], cortes=T.filter(x=>Number(x.pct)>0).map(x=>x.desde);
+  const tr=c.transito||{}, sig=c.siguiente;
+  const tope=Math.max((cortes[cortes.length-1]||80)+30, c.ventas+(tr.n||0)+10);
+  const pos=n=>Math.min(100,n*100/tope);
+  const msg=c.cerrado
+    ? `El equipo cerró ${nomMes} con <b>${c.ventas}</b> ventas terminadas: tramo de ${c.tramo.desde} a ${c.tramo.hasta??'más'} al <b>${Number(c.pct)}%</b>.${sig?` Con ${sig.faltan} ventas más habría llegado al ${Number(sig.pct)}%.`:''}`
+    : sig ? `${te} faltan <b>${sig.faltan}</b> ventas del equipo para el tramo de ${sig.desde} (${Number(sig.pct)}%). Al llegar, ${tu.toLowerCase()} comisión sería de unos <b>${money(sig.comision_al_llegar)}</b>, porque el porcentaje se aplica a todas las ventas del mes.`
+    : `El equipo está en el tramo más alto (${Number(c.pct)}%).`;
+  el.style.display='';
+  el.innerHTML=`<div class="tv-h"><b>${tu} comisión de supervisión · ${esc(nomMes)}</b><span>${esc(c.nota)}</span></div>
+  <div class="com-grid">
+    <div>
+      <div class="vv" style="margin:0">${money(c.comision)}</div>
+      <div class="ss" style="margin-top:4px">${c.ventas} ventas terminadas del equipo · ${money(c.renta)} de renta sin IVA · ${Number(c.pct)}%</div>
+      <div class="com-escala"><div class="com-bar"><i style="width:${pos(c.ventas)}%"></i>${tr.n?`<s style="left:${pos(c.ventas)}%;width:${pos(c.ventas+tr.n)-pos(c.ventas)}%"></s>`:''}
+        ${cortes.map(k=>`<u style="left:${pos(k)}%" class="${c.ventas>=k?'ok':''}"><em>${k}</em></u>`).join('')}</div></div>
+      ${c.cerrado?`<div style="margin-top:10px">${c.revision_confirmada?'<span class="p p-ok">Revisión confirmada</span>':'<span class="p p-teal">Se paga con las comisiones del mes</span>'}</div>`:''}
+    </div>
+    <div class="com-msg"><p>${msg}</p>
+      ${tr.n?`<p class="com-tr">Con las <b>${tr.n}</b> ventas del equipo en tránsito: unos <b>${money(tr.comision_con_transito||0)}</b>.<br><small>Cuentan hasta que Global las marque como terminadas.</small></p>`:''}
+      <details class="com-det"><summary>Ver tramos</summary><table>${T.map(x=>`<tr class="${c.ventas>=x.desde&&(x.hasta==null||c.ventas<=x.hasta)?'on':''}"><td>${x.desde} a ${x.hasta??'más'} ventas</td><td class="num"><b>${Number(x.pct)}%</b></td></tr>`).join('')}</table></details>
+    </div>
+    <div class="com-sim"><b>Ventas del equipo</b><small>${esc(nomMes)}</small>
+      ${(c.agentes||[]).map(a=>`<div class="sim-f" style="grid-template-columns:1fr auto"><span>${esc(nomCorto(a.nombre))}</span><b>${a.ventas}</b></div>`).join('')}
+    </div>
+  </div>`;
+}
+
 async function pintarTramosEquipo(mes){
   const el=$('#tv-tramos'); if(!el) return;
   const {data,error}=await sb.rpc('tramos_equipo',{p_mes:mes});
@@ -13583,7 +13619,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v109';
+const VERSION_APP='v110';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
