@@ -9539,7 +9539,7 @@ async function vistaTableroVentas(){
    Programadas = pasaron a Back Office en Global ese día · Activadas = Terminadas
    del reporte de Ventas · Canceladas · y el cuadre contra lo aprobado en la plataforma
    ========================================================================= */
-const VD_MET={programadas:['Programadas','pasaron a Back Office en Global'],activadas:['Activadas','terminadas en el reporte de Ventas'],canceladas:['Canceladas','PT cancelados en Global']};
+const VD_MET={programadas:['Producidas','Global las pasó a Back Office ese día'],activadas:['Activadas','Terminadas en el reporte de Ventas de Global'],canceladas:['Canceladas','PT cancelados en Global']};
 async function pintarVistaDiaria(){
   const el=$('#tv-diaria'); if(!el) return;
   const h=hoyMexico();
@@ -9594,7 +9594,7 @@ async function pintarVistaDiaria(){
     <div class="vd-k">${kpis.map(([a,b,c])=>`<div><small>${a}</small><b>${b}</b><span>${c}</span></div>`).join('')}</div>
     <div class="tv-c" style="height:280px;margin-top:6px"><canvas id="g-vd"></canvas></div>
     <div class="leyenda vd-ley" id="vd-ley"></div>
-    ${met==='activadas'?`<div style="font-size:12px;color:var(--txt-3);margin-top:8px">Global termina las ventas por tandas: hay días con muchas activadas y días en cero. Para el ritmo diario de ventas usa Programadas.</div>`:''}
+    ${met==='activadas'?`<div style="font-size:12px;color:var(--txt-3);margin-top:8px">Global termina las ventas por tandas: hay días con muchas activadas y días en cero. Para el ritmo diario de ventas usa Producidas.</div>`:''}
     <div id="vd-abajo" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-top:18px"></div>`;
 
   /* ---- gráfica ---- */
@@ -9624,42 +9624,45 @@ async function pintarVistaDiaria(){
         title:it=>{ const x=tips[it[0].dataIndex]; return t.tab==='dia'?new Date(x.fecha+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'}):`Semana ${dm(x.ini)} – ${dm(x.fin)} · ${x.hab} días`; },
         label:c=>` ${c.dataset.label}: ${typeof c.raw==='number'?(Number.isInteger(c.raw)?c.raw:c.raw.toFixed(1)):'—'}`,
         afterBody:it=>{ if(t.tab!=='dia') return []; const x=tips[it[0].dataIndex];
-          return [x.plataforma!=null&&met==='programadas'?`En la plataforma: ${x.plataforma}${Number(x.plataforma)===Number(x.programadas)?' ✓ cuadra':' ⚠ no cuadra'}`:'',
+          return [x.plataforma!=null&&met==='programadas'?`Registradas en la plataforma: ${x.plataforma}${Number(x.plataforma)===Number(x.programadas)?' ✓ cuadra':' ⚠ no cuadra'}`:'',
+                  x.perla!=null&&met==='activadas'?`Activadas por Perla: ${x.perla}${Number(x.perla)===Number(x.activadas)?' ✓ cuadra':' ⚠ faltan '+(Number(x.activadas)-Number(x.perla))}`:'',
                   met==='activadas'&&Number(x.monto)?`Monto: ${money(x.monto)}`:''].filter(Boolean); }}}},
-      onClick:(e,els)=>{ if(!els.length||t.tab!=='dia'||met!=='programadas') return; abrirCuadreDia(tips[els[0].index].fecha); },
-      onHover:(e,els)=>{ e.native.target.style.cursor=els.length&&t.tab==='dia'&&met==='programadas'?'pointer':'default'; }}});
+      onClick:(e,els)=>{ if(!els.length||t.tab!=='dia'||met==='canceladas') return; abrirCuadreDia(tips[els[0].index].fecha, met==='activadas'?'activadas':'producidas'); },
+      onHover:(e,els)=>{ e.native.target.style.cursor=els.length&&t.tab==='dia'&&met!=='canceladas'?'pointer':'default'; }}});
   $('#vd-ley').innerHTML=ds.map(d=>`<div><i style="background:${d.type==='bar'?d.backgroundColor:'transparent'};${d.type==='line'?`border-top:2px ${d.borderDash?(d.borderDash[0]<3?'dotted':'dashed'):'solid'} ${d.borderColor};height:0;border-radius:0;width:16px`:''}"></i>${esc(d.label)}</div>`).join('')
-    +(t.tab==='dia'&&met==='programadas'?'<div style="color:var(--txt-3)">Toca un día para ver su cuadre</div>':'');
+    +(t.tab==='dia'&&met!=='canceladas'?'<div style="color:var(--txt-3)">Toca un día para ver su cuadre</div>':'');
 
   /* ---- abajo: cuadre con la plataforma + por agente ---- */
   const desdeP=r.plataforma_desde;
-  const filasC=D.filter(x=>x.fecha>=desdeP&&x.fecha<=hoy&&(habil(x)||x.programadas||x.plataforma)).reverse();
+  const esAct=met==='activadas', kG=esAct?'activadas':'programadas', kP=esAct?'perla':'plataforma', tipoC=esAct?'activadas':'producidas';
+  const filasC=D.filter(x=>x.fecha>=desdeP&&x.fecha<=hoy&&(habil(x)||Number(x[kG])||Number(x[kP]))).reverse();
   const ag=(r.agentes||[]).filter(a=>a.programadas||a.activadas), mxA=Math.max(1,...ag.map(a=>Math.max(a.programadas,a.activadas)));
   $('#vd-abajo').innerHTML=`
-    ${filasC.length?`<div><div class="tv-h"><b>Global contra la plataforma</b><span>Programadas del día vs aprobadas por mesa</span></div>
-      <div class="tw"><table><thead><tr><th>Día</th><th style="text-align:right">Global</th><th style="text-align:right">Plataforma</th><th></th></tr></thead><tbody>
-      ${filasC.map(x=>{ const ok=Number(x.plataforma)===Number(x.programadas);
+    ${met!=='canceladas'&&filasC.length?`<div><div class="tv-h"><b>${esAct?'Activadas: Global contra Perla':'Producidas: Global contra la plataforma'}</b><span>${esAct?'Terminadas en Ventas de Global vs activadas por Perla':'Pasadas a Back Office vs registradas en la plataforma'}</span></div>
+      ${!esAct&&Number(r.pendientes_bo)?`<div style="font-size:12.5px;margin:-4px 0 8px;color:var(--txt-2)">Hay <b>${r.pendientes_bo}</b> registradas en la plataforma que Global todavía no pasa a Back Office.</div>`:''}
+      <div class="tw"><table><thead><tr><th>Día</th><th style="text-align:right">Global</th><th style="text-align:right">${esAct?'Perla':'Plataforma'}</th><th></th></tr></thead><tbody>
+      ${filasC.map(x=>{ const g=Number(x[kG]||0), pl=Number(x[kP]||0), ok=pl===g;
         return `<tr data-vdc="${x.fecha}" style="cursor:pointer"><td>${esc(new Date(x.fecha+'T12:00:00').toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'}))}</td>
-          <td style="text-align:right"><b>${x.programadas}</b></td><td style="text-align:right">${x.plataforma??'—'}</td>
-          <td>${x.fecha===hoy&&!x.programadas?'<span class="p">falta cargar Global</span>':ok?'<span class="p p-ok">✓ cuadra</span>':`<span class="p p-bad">${Number(x.plataforma)-Number(x.programadas)>0?'+':''}${Number(x.plataforma)-Number(x.programadas)}</span>`}</td></tr>`; }).join('')}
+          <td style="text-align:right"><b>${g}</b></td><td style="text-align:right">${x[kP]??'—'}</td>
+          <td>${x.fecha===hoy&&!g?'<span class="p">falta cargar Global</span>':ok?'<span class="p p-ok">✓ cuadra</span>':esAct?`<span class="p p-bad">Perla debe ${g-pl}</span>`:`<span class="p p-bad">${pl-g>0?'+':''}${pl-g}</span>`}</td></tr>`; }).join('')}
       </tbody></table></div></div>`:''}
-    <div><div class="tv-h"><b>Por agente</b><span>${esc(mesNom(t.mes))} · programadas y activadas</span></div>
+    <div><div class="tv-h"><b>Por agente</b><span>${esc(mesNom(t.mes))} · producidas y activadas</span></div>
       ${ag.length?`<div class="tv-lb">${ag.map(a=>`<div class="fila" style="grid-template-columns:minmax(110px,1.3fr) 2fr auto auto"><span class="nom" title="${esc(a.nombre)}">${esc(nomCorto(a.nombre))}</span>
         <span style="display:grid;gap:3px"><span style="display:block;height:7px;border-radius:4px;width:${Math.max(2,a.programadas*100/mxA)}%;background:${C.cat[0]}"></span><span style="display:block;height:7px;border-radius:4px;width:${Math.max(a.activadas?2:0,a.activadas*100/mxA)}%;background:${C.cat[2]}"></span></span>
-        <b title="Programadas">${a.programadas}</b><small title="Activadas" style="color:var(--txt-2)">${a.activadas} act.</small></div>`).join('')}</div>
-        <div class="leyenda" style="grid-auto-flow:column;justify-content:start;margin-top:8px"><div><i style="background:${C.cat[0]}"></i>Programadas</div><div><i style="background:${C.cat[2]}"></i>Activadas</div></div>`
+        <b title="Producidas">${a.programadas}</b><small title="Activadas" style="color:var(--txt-2)">${a.activadas} act.</small></div>`).join('')}</div>
+        <div class="leyenda" style="grid-auto-flow:column;justify-content:start;margin-top:8px"><div><i style="background:${C.cat[0]}"></i>Producidas</div><div><i style="background:${C.cat[2]}"></i>Activadas</div></div>`
       :'<div class="empty" style="padding:18px">Sin ventas en el mes.</div>'}</div>`;
 
   /* ---- eventos ---- */
   el.querySelectorAll('[data-vdt]').forEach(b=>b.onclick=()=>{ t.tab=b.dataset.vdt; pintarVistaDiaria(); });
   el.querySelectorAll('[data-vdm]').forEach(b=>b.onclick=()=>{ t.met=b.dataset.vdm; pintarVistaDiaria(); });
   $('#vd-mes').onchange=e=>{ t.mes=e.target.value; pintarVistaDiaria(); };
-  el.querySelectorAll('[data-vdc]').forEach(tr=>tr.onclick=()=>abrirCuadreDia(tr.dataset.vdc));
+  el.querySelectorAll('[data-vdc]').forEach(tr=>tr.onclick=()=>abrirCuadreDia(tr.dataset.vdc,tipoC));
   if($('#vd-meta')) $('#vd-meta').onclick=()=>{
     const m=r.meta||{};
     const ov=modalCaja('ov-vdm',`Meta de ${esc(mesNom(t.mes))}`,`
       <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:10px">Con la meta del mes se calcula el ritmo por día (meta entre ${habTot} días hábiles) y lo que se necesita al día para llegar.${metaAg!=null?` La suma de las metas de los agentes de este mes es <b>${metaAg}</b>.`:''}</div>
-      <label>Programadas (pasan a Back Office)</label><input id="vdm-p" type="number" min="0" value="${m.programadas??''}" placeholder="${metaAg??''}" style="${ESTILO_CAMPO}">
+      <label>Producidas (pasan a Back Office)</label><input id="vdm-p" type="number" min="0" value="${m.programadas??''}" placeholder="${metaAg??''}" style="${ESTILO_CAMPO}">
       <label style="margin-top:10px">Activadas (terminadas en Global)</label><input id="vdm-a" type="number" min="0" value="${m.activadas??''}" placeholder="${metaAg??''}" style="${ESTILO_CAMPO}">`,'Guardar');
     $('#ov-vdm-ok').onclick=async()=>{ const num=v=>v===''?null:Math.max(0,parseInt(v,10));
       const {error}=await sb.rpc('guardar_meta_operacion',{p_mes:t.mes,p_programadas:num($('#vdm-p').value),p_activadas:num($('#vdm-a').value)});
@@ -9667,22 +9670,24 @@ async function pintarVistaDiaria(){
   };
 }
 
-async function abrirCuadreDia(f){
+async function abrirCuadreDia(f,tipo='producidas'){
   const tit=new Date(f+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'});
-  const ov=modalCaja('ov-cdia',`Cuadre del ${esc(tit)}`,'<div class="empty" style="padding:20px">Cargando…</div>','Cerrar');
+  const act=tipo==='activadas';
+  const ov=modalCaja('ov-cdia',`${act?'Activadas':'Producidas'} del ${esc(tit)}`,'<div class="empty" style="padding:20px">Cargando…</div>','Cerrar');
   ov.querySelector('.md').style.maxWidth='940px';
   $('#ov-cdia-ok').onclick=()=>ov.classList.remove('on');
-  const {data,error}=await sb.rpc('cuadre_dia',{p_fecha:f});
+  const {data,error}=await sb.rpc('cuadre_dia',{p_fecha:f,p_tipo:tipo});
   const b=ov.querySelector('.md-b');
   if(error){ b.innerHTML=`<div class="empty">${esc(error.message)}</div>`; return; }
-  const R=data||[], vivos=R.filter(x=>x.global_bo&&!x.cancelada).length, pla=R.filter(x=>x.plataforma_aprobada&&x.plataforma_aprobada.startsWith(f.slice(8,10)+'/'+f.slice(5,7))).length;
-  const cls=x=>x.resultado==='Cuadra'?'p-ok':x.resultado.startsWith('Cancelada')?'':'p-bad';
-  b.innerHTML=`<div style="font-size:13px;margin-bottom:10px">Global pasó <b>${vivos}</b> a Back Office · la plataforma aprobó <b>${pla}</b>. ${R.every(x=>x.resultado==='Cuadra'||x.cancelada)?'<span class="p p-ok">✓ Todo cuadra</span>':'Abajo, primero lo que no cuadra.'}</div>
+  const R=data||[], vivos=R.filter(x=>x.global_bo&&!x.cancelada).length, okN=R.filter(x=>x.resultado==='Cuadra').length;
+  const cls=x=>x.resultado==='Cuadra'?'p-ok':x.resultado.startsWith('Aprobada')?'':'p-bad';
+  const cab=act?`Global terminó <b>${vivos}</b> · Perla activó <b>${okN}</b>.`:`Global pasó <b>${vivos}</b> a Back Office · registradas en la plataforma <b>${okN}</b>.`;
+  b.innerHTML=`<div style="font-size:13px;margin-bottom:10px">${cab} ${R.every(x=>x.resultado==='Cuadra')?'<span class="p p-ok">✓ Todo cuadra</span>':'Abajo, primero lo que no cuadra.'}</div>
     <div class="tw" style="max-height:60vh;overflow:auto"><table><thead><tr><th>PT · Folio</th><th>Cliente · Agente</th><th>Global</th><th>Plataforma</th><th></th></tr></thead><tbody>
     ${R.map(x=>`<tr ${x.venta_id?`data-cdv="${x.venta_id}" style="cursor:pointer"`:''}><td class="mono" style="font-size:12.5px">${esc(x.pt||'')}<div style="color:var(--txt-3)">${esc(x.folio||'')}</div></td>
       <td style="font-size:12.5px">${esc(x.cliente||'')}<div style="color:var(--txt-3)">${esc(nomCorto(x.agente||'sin agente'))}</div></td>
-      <td style="font-size:12px">${x.global_bo?`BO ${esc(x.global_bo)}`:''}<div style="color:var(--txt-3)">${esc(x.global_estatus||'')}</div></td>
-      <td style="font-size:12px">${esc(x.plataforma||'—')}<div style="color:var(--txt-3)">${x.plataforma_aprobada?'aprobada '+esc(x.plataforma_aprobada):''}</div></td>
+      <td style="font-size:12px">${x.global_bo?(act?esc(x.global_bo):`BO ${esc(x.global_bo)}`):''}<div style="color:var(--txt-3)">${esc(x.global_estatus||'')}</div></td>
+      <td style="font-size:12px">${esc(x.plataforma||'—')}<div style="color:var(--txt-3)">${x.plataforma_aprobada?(act?'activada ':'aprobada ')+esc(x.plataforma_aprobada):''}</div></td>
       <td><span class="p ${cls(x)}">${esc(x.resultado)}</span></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sin movimiento ese día.</td></tr>'}
     </tbody></table></div>`;
   b.querySelectorAll('[data-cdv]').forEach(tr=>tr.onclick=()=>{ ov.classList.remove('on'); abrirVentaReg(Number(tr.dataset.cdv)); });
@@ -13546,7 +13551,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v107';
+const VERSION_APP='v108';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
