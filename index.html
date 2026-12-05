@@ -9929,30 +9929,58 @@ const EST_COB = {
   espera_remanente:['Espera remanente','p-teal','Llegó el anticipo; el 50% restante viene en su mensual.'],
   en_tiempo:       ['Aún no le toca','p-teal','Su semanal todavía no llega.'],
   sin_anticipo:    ['Debe venir al 100%','p-warn','Su semanal ya llegó y no vino: el mensual la debe pagar completa.'],
-  anticipo_corto:  ['Anticipo corto','p-warn','El anticipo llegó por menos del 50% esperado.'],
+  anticipo_corto:  ['Pagada con factor menor','p-bad','El anticipo llegó por debajo del 50% esperado (p. ej. factor 3.5 en vez de 3.8): se reclama la diferencia ya, sin esperar al mensual.'],
   reclamar_50:     ['Reclamar 50%','p-bad','Llegó el anticipo pero su mensual no trajo el remanente.'],
   reclamar_100:    ['Reclamar 100%','p-bad','No vino en ningún archivo y su mensual ya llegó.'],
   pagada_menos:    ['Pagada de menos','p-bad','El mensual la pagó por debajo de lo esperado.'],
   byod:            ['BYOD','',  'No se paga: proceso no permitido.'],
   carrusel:        ['Carrusel','p-warn','ExpertCell la marcó como carrusel.']
 };
-const RECLAMABLES=['reclamar_50','reclamar_100','pagada_menos'];
+const RECLAMABLES=['reclamar_50','reclamar_100','pagada_menos','anticipo_corto'];
+/* Lo que falta cobrar de una venta: el anticipo corto se reclama sobre el 50% esperado */
+const faltaCobro=x=>x.estado==='anticipo_corto'?Math.max(0,Math.round((Number(x.anticipo_esperado||0)-Number(x.anticipo||0))*100)/100):Number(x.por_reclamar||0);
+/* Textos de los archivos de AT&T que llegan con acentos rotos */
+const arreglaTxt=t=>{ try{ return /Ã|Â/.test(t||'')?decodeURIComponent(escape(t)):(t||''); }catch(e){ return t||''; } };
+const VIDA_ICO={venta:['●','var(--acento)'],anticipo:['$','var(--ok)'],mensual:['$','var(--ok)'],sin_validar:['!','var(--warn)'],no_pagable:['×','var(--txt-3)'],chargeback:['−','var(--bad)'],seguimiento:['↗','var(--teal)']};
+async function verVidaCobro(tr,cols){
+  const sig=tr.nextElementSibling;
+  if(sig&&sig.classList.contains('vida-cobro')){ sig.remove(); tr.classList.remove('abierta'); return; }
+  tr.classList.add('abierta');
+  tr.insertAdjacentHTML('afterend',`<tr class="vida-cobro"><td colspan="${cols}" style="background:var(--line-2);padding:14px 18px"><span style="color:var(--txt-3)">Cargando su historia…</span></td></tr>`);
+  const td=tr.nextElementSibling.firstElementChild;
+  const {data,error}=await sb.rpc('vida_cobro',{p_folio:tr.dataset.vida});
+  if(error){ td.innerHTML=`<span style="color:var(--bad)">${esc(error.message)}</span>`; return; }
+  const E=data?.eventos||[]; let neto=0;
+  td.innerHTML=`<div style="display:grid;gap:8px;max-width:820px">${E.map(e=>{ const [ic,col]=VIDA_ICO[e.tipo]||['·','var(--txt-3)'];
+      if(e.monto!=null&&['anticipo','mensual','chargeback'].includes(e.tipo)) neto+=Number(e.monto);
+      return `<div style="display:grid;grid-template-columns:22px 86px 1fr auto;gap:10px;align-items:center;font-size:12.5px">
+        <span style="width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;background:${col}">${ic}</span>
+        <span style="color:var(--txt-3)">${esc(fecha(e.fecha).replace(/ \d{4}$/,''))}</span>
+        <span>${esc(arreglaTxt(e.texto))}</span>
+        <b style="text-align:right;color:${Number(e.monto)<0?'var(--bad)':'inherit'}">${e.monto!=null&&Number(e.monto)!==0?money(e.monto):''}</b></div>`; }).join('')}
+    <div style="border-top:1px solid var(--line);padding-top:8px;display:flex;justify-content:space-between;font-size:13px"><span>Neto cobrado de esta venta</span><b>${money(neto)}</b></div></div>`;
+}
 const SEG={reclamado:['Reclamada','p-teal'],dado_por_bueno:['Dada por buena',''],recuperado:['Recuperada','p-ok']};
 
 async function vistaCobranza(){
   $('#main').innerHTML='<div class="empty">Cargando…</div>';
   const t=S.cob||(S.cob={desde:'2026-07',tab:'resumen',est:'',q:'',sem:''});
   const desdeF=t.desde==='todo'?'2000-01-01':t.desde+'-01';
-  const [rv,rs,rm]=await Promise.all([
+  const [rv,rs,rm,rc]=await Promise.all([
     traerTodo(()=>sb.from('v_cobranza_ventas').select('*').gte('fecha_fact',desdeF).order('fecha_fact',{ascending:false}).order('folio')),
     sb.from('v_cobranza_semanas').select('*').gte('semana_inicio',desdeF).order('semana_inicio',{ascending:false}),
-    sb.from('v_cobranza_meses').select('*').gte('mes',desdeF.slice(0,7)).order('mes',{ascending:false})
+    sb.from('v_cobranza_meses').select('*').gte('mes',desdeF.slice(0,7)).order('mes',{ascending:false}),
+    sb.from('chargebacks').select('folio_contrato,total_descontado,periodo_clave,aplicado_a_agente').not('folio_contrato','is',null)
   ]);
   const err=[rv,rs,rm].find(x=>x.error);
   if(err){ $('#main').innerHTML=`<div class="empty"><b>No se pudo cargar</b>${esc(err.error.message)}<br><span style="font-size:12.5px">Si dice que no existe, corre el SQL 149.</span></div>`; return; }
-  const V=rv.data||[], W=rs.data||[], M=rm.data||[];
-  const abiertos=V.filter(x=>RECLAMABLES.includes(x.estado) && !['dado_por_bueno','recuperado'].includes(x.seguimiento));
-  const porReclamar=abiertos.reduce((a,x)=>a+Number(x.por_reclamar||0),0);
+  const CB={}; (rc.data||[]).forEach(c=>{ const k=c.folio_contrato; CB[k]=CB[k]||{monto:0,pend:0}; CB[k].monto+=Number(c.total_descontado||0); if(!c.aplicado_a_agente) CB[k].pend++; });
+  const V=(rv.data||[]).map(x=>({...x,cb:CB[x.folio]?.monto||0,cb_pend:CB[x.folio]?.pend||0}));
+  const W=rs.data||[], M=rm.data||[];
+  const conCB=V.filter(x=>x.cb>0), cbTotal=conCB.reduce((a,x)=>a+x.cb,0), cbSinDesc=conCB.filter(x=>x.cb_pend).length;
+  const abiertos=V.filter(x=>RECLAMABLES.includes(x.estado) && faltaCobro(x)>0 && !['dado_por_bueno','recuperado'].includes(x.seguimiento));
+  const porReclamar=abiertos.reduce((a,x)=>a+faltaCobro(x),0);
+  const cortos=abiertos.filter(x=>x.estado==='anticipo_corto');
   const yaReclamado=abiertos.filter(x=>x.seguimiento==='reclamado');
   const mesesPend=M.filter(m=>!m.archivo_cargado);
   const faltaLlegue=mesesPend.reduce((a,m)=>a+Number(m.falta_que_llegue||0),0);
@@ -9981,28 +10009,32 @@ async function vistaCobranza(){
     <div class="kpi t"><span>Falta que llegue</span><b>${money(faltaLlegue)}</b><small>${mesesPend.length?'en '+mesesPend.map(m=>nomMes(m.mes).split(' ')[0]).join(' y '):'nada pendiente'}</small></div>
     <div class="kpi ${al100.length?'w':''}"><span>Deben venir al 100%</span><b>${al100.length}</b><small>sin anticipo, en su mensual</small></div>
     <div class="kpi"><span>Cuadradas</span><b>${okPct}%</b><small>de los meses ya cerrados</small></div>
+    <div class="kpi ${cbTotal?'b':''}"><span>Chargebacks</span><b>${money(cbTotal)}</b><small>${conCB.length} ventas${cbSinDesc?` · ${cbSinDesc} sin descontar al agente`:''}</small></div>
   </div>
+  ${cortos.length?`<div class="note" style="margin-top:12px;background:var(--bad-l);border-color:var(--bad-line);color:var(--bad-ink)"><b>${cortos.length} ventas pagadas con factor menor</b>El anticipo llegó por debajo del 50% esperado. Diferencia: <b>${money(cortos.reduce((a,x)=>a+faltaCobro(x),0))}</b>. Ya están en "Por reclamar" y en el Excel de reclamo.</div>`:''}
   <div class="note" style="margin-top:12px"><b>Reglas</b>Semanal: el 50% de lo facturado de lunes a domingo. Mensual: cierra el 100% del mes (si no hubo anticipo, la paga completa).
-    Comisión = renta sin impuestos × 3.8 (3.5 hasta junio). Titanio comisiona sobre la renta de un plan de $825. BYOD no se paga.</div>
+    Comisión = renta sin impuestos × 3.8 (3.5 hasta junio). Titanio comisiona sobre la renta de un plan de $825. BYOD no se paga. <b>Toca cualquier venta para ver su historia completa</b>: cuándo se vendió, cada archivo donde apareció, cuánto pagaron, chargebacks y reclamos.</div>
   <div id="cb-cuerpo" style="margin-top:14px"></div>`;
 
   const c=$('#cb-cuerpo');
-  const chip=x=>{ const e=EST_COB[x.estado]||[x.estado,'','']; return `<span class="p ${e[1]}" title="${esc(e[2])}">${esc(e[0])}</span>${x.seguimiento?` <span class="p ${SEG[x.seguimiento]?.[1]||''}" title="${esc(x.nota_seguimiento||'')}">${esc(SEG[x.seguimiento]?.[0]||x.seguimiento)}</span>`:''}`; };
-  const filaVenta=(x,acc)=>`<tr>
+  const chip=x=>{ const e=EST_COB[x.estado]||[x.estado,'','']; return `<span class="p ${e[1]}" title="${esc(e[2])}">${esc(e[0])}</span>${x.cb?` <span class="p p-bad" title="${x.cb_pend?'Falta descontarlo al agente':'Ya descontado al agente'}">Chargeback −${money(x.cb)}</span>`:''}${x.seguimiento?` <span class="p ${SEG[x.seguimiento]?.[1]||''}" title="${esc(x.nota_seguimiento||'')}">${esc(SEG[x.seguimiento]?.[0]||x.seguimiento)}</span>`:''}`; };
+  const filaVenta=(x,acc)=>`<tr data-vida="${esc(x.folio)}" style="cursor:pointer" title="Ver la historia de cobro de esta venta">
     <td class="mono">${esc(x.folio)}</td>
     <td style="font-size:12.5px;white-space:nowrap">${fc(x.fecha_venta)}${x.fecha_fact!==x.fecha_venta?`<div style="font-size:11px;color:var(--txt-3)">facturó ${fc(x.fecha_fact)}</div>`:''}</td>
     <td style="font-size:12.5px">${esc((x.plan||'').replace(/^ATT /,''))}</td>
     <td class="num">${money(x.comision_esperada)}</td>
     <td class="num">${x.anticipo?money(x.anticipo):'—'}<div style="font-size:11px;color:var(--txt-3)">${esc(x.semanas||'')}</div></td>
     <td class="num">${x.mensuales?money(x.total_mensual||0):'—'}<div style="font-size:11px;color:var(--txt-3)">${esc(x.mensuales||'')}</div></td>
-    <td class="num"><b style="color:${Number(x.por_reclamar)>0?'var(--bad)':'inherit'}">${Number(x.por_reclamar)>0?money(x.por_reclamar):''}</b></td>
+    <td class="num"><b style="color:${faltaCobro(x)>0?'var(--bad)':'inherit'}">${faltaCobro(x)>0?money(faltaCobro(x)):''}</b></td>
     <td>${chip(x)}</td>
     <td style="font-size:12px">${esc(x.agente?nomCorto(x.agente):x.no_comisiona?'Dirección':'')}</td>
     ${acc?`<td><select data-seg data-folio="${esc(x.folio)}" data-monto="${x.por_reclamar||0}" style="padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--txt);font-size:12px">
       <option value="">${x.seguimiento?'Cambiar…':'Seguimiento…'}</option><option value="reclamado">Ya la reclamé</option><option value="recuperado">Ya la pagaron</option><option value="dado_por_bueno">Dar por buena</option><option value="quitar">Quitar marca</option></select></td>`:''}
   </tr>`;
   const cabV=acc=>`<th>Folio</th><th>Venta</th><th>Plan</th><th class="num">Esperado</th><th class="num">Anticipo</th><th class="num">Mensual</th><th class="num">Falta</th><th>Estado</th><th>Agente</th>${acc?'<th></th>':''}`;
-  const enganchar=el=>el.querySelectorAll('[data-seg]').forEach(b=>b.onchange=async()=>{
+  const enganchar=el=>{ el.querySelectorAll('tr[data-vida]').forEach(tr=>tr.onclick=e=>{ if(e.target.closest('select,button,a')) return; verVidaCobro(tr,tr.children.length); });
+    engancharSeg(el); };
+  const engancharSeg=el=>el.querySelectorAll('[data-seg]').forEach(b=>b.onchange=async()=>{
     const v=b.value; if(!v) return;
     let error;
     if(v==='quitar') ({error}=await sb.from('cobranza_seguimiento').delete().eq('folio',b.dataset.folio));
@@ -10037,18 +10069,18 @@ async function vistaCobranza(){
       {despues:el=>el.querySelectorAll('[data-sem]').forEach(tr=>tr.onclick=()=>{ t.tab='todas'; t.sem=tr.dataset.sem; t.est=''; vistaCobranza(); })});
   } else if(t.tab==='reclamar'){
     c.innerHTML=abiertos.length?'<div id="cb-l"></div>':'<div class="enorden"><span class="ico">✓</span><b>Nada por reclamar</b>Todo lo que ya cerró su mensual cuadra.</div>';
-    if(abiertos.length) tablaPaginada($('#cb-l'),abiertos.sort((a,b)=>b.por_reclamar-a.por_reclamar),cabV(true),x=>filaVenta(x,true),{despues:enganchar});
+    if(abiertos.length) tablaPaginada($('#cb-l'),abiertos.sort((a,b)=>faltaCobro(b)-faltaCobro(a)),cabV(true),x=>filaVenta(x,true),{despues:enganchar});
   } else if(t.tab==='al100'){
     c.innerHTML=`<div class="note" style="margin-bottom:12px"><b>Para revisar cuando llegue el mensual</b>Estas ventas ya tenían que venir en su semanal y no vinieron. No es reclamo todavía: el mensual de su mes las debe pagar al 100%. Si no vienen ahí, pasan solas a "Por reclamar".</div><div id="cb-l"></div>`;
-    tablaPaginada($('#cb-l'),al100,cabV(false),x=>filaVenta(x,false),{vacio:'Todas las ventas con semanal cargado trajeron su anticipo.'});
+    tablaPaginada($('#cb-l'),al100,cabV(false),x=>filaVenta(x,false),{vacio:'Todas las ventas con semanal cargado trajeron su anticipo.',despues:enganchar});
   } else {
     c.innerHTML=`<div class="bar" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <input type="search" id="cb-q" value="${esc(t.q)}" placeholder="Buscar folio, plan o agente" style="flex:1;min-width:200px">
       <select id="cb-sem" style="${sel}"><option value="">Todas las semanas</option>${W.map(w=>`<option value="${esc(w.semana)}" ${t.sem===w.semana?'selected':''}>${esc(w.semana.replace(/^\d{4}-/,''))} · ${fc(w.semana_inicio)}</option>`).join('')}</select>
-      <select id="cb-est" style="${sel}"><option value="">Todos los estados</option>${Object.entries(EST_COB).map(([k,v])=>`<option value="${k}" ${t.est===k?'selected':''}>${v[0]}</option>`).join('')}</select>
+      <select id="cb-est" style="${sel}"><option value="">Todos los estados</option>${Object.entries(EST_COB).map(([k,v])=>`<option value="${k}" ${t.est===k?'selected':''}>${v[0]}</option>`).join('')}<option value="__cb" ${t.est==='__cb'?'selected':''}>Con chargeback</option></select>
     </div><div id="cb-l"></div>`;
     const pintar=()=>{ const q=t.q.trim().toLowerCase();
-      tablaPaginada($('#cb-l'),V.filter(x=>(!t.est||x.estado===t.est)&&(!t.sem||x.semana_fact===t.sem)&&(!q||[x.folio,x.plan,x.agente].join(' ').toLowerCase().includes(q))),cabV(true),x=>filaVenta(x,true),{despues:enganchar}); };
+      tablaPaginada($('#cb-l'),V.filter(x=>(!t.est||(t.est==='__cb'?x.cb>0:x.estado===t.est))&&(!t.sem||x.semana_fact===t.sem)&&(!q||[x.folio,x.plan,x.agente].join(' ').toLowerCase().includes(q))),cabV(true),x=>filaVenta(x,true),{despues:enganchar}); };
     let tm; $('#cb-q').oninput=e=>{ t.q=e.target.value; clearTimeout(tm); tm=setTimeout(pintar,180); };
     $('#cb-sem').onchange=e=>{ t.sem=e.target.value; pintar(); };
     $('#cb-est').onchange=e=>{ t.est=e.target.value; pintar(); };
@@ -10063,12 +10095,12 @@ async function vistaCobranza(){
 /* Excel para mandar a ExpertCell: una venta por renglón, total con fórmula */
 function exportarReclamo(L){
   if(!L.length) return;
-  const motivo=x=>({reclamar_50:'Llegó anticipo, falta el remanente',reclamar_100:'No vino en ningún archivo de pago',pagada_menos:'Pagada por debajo de lo esperado'}[x.estado]||x.estado);
+  const motivo=x=>({reclamar_50:'Llegó anticipo, falta el remanente',reclamar_100:'No vino en ningún archivo de pago',pagada_menos:'Pagada por debajo de lo esperado',anticipo_corto:'Anticipo pagado con factor menor al vigente (50% de la comisión esperada)'}[x.estado]||x.estado);
   const filas=[['Folio','Fecha de venta','Fecha de facturación','Plan','Renta sin impuestos (base)','Factor','Comisión esperada','Anticipo recibido','Total del mensual','Falta','Motivo','Archivos donde aparece']];
   L.forEach((x,i)=>{ const r=i+2;
     filas.push([String(x.folio),x.fecha_venta,x.fecha_fact,(x.plan||'').replace(/^ATT /,''),Number(x.base||0),
       {f:`ROUND(G${r}/E${r},2)`},Number(x.comision_esperada||0),Number(x.anticipo||0),x.mensuales?Number(x.total_mensual||0):null,
-      {f:x.mensuales?`G${r}-I${r}`:`G${r}-H${r}`},motivo(x),[x.semanas,x.mensuales].filter(Boolean).join(', ')]); });
+      {f:x.mensuales?`G${r}-I${r}`:x.estado==='anticipo_corto'?`ROUND(G${r}/2,2)-H${r}`:`G${r}-H${r}`},motivo(x),[x.semanas,x.mensuales].filter(Boolean).join(', ')]); });
   const n=L.length+1;
   filas.push(['TOTAL','','','','','',{f:`SUM(G2:G${n})`},{f:`SUM(H2:H${n})`},{f:`SUM(I2:I${n})`},{f:`SUM(J2:J${n})`},`${L.length} ventas`,'']);
   const ws=XLSX.utils.aoa_to_sheet(filas.map(f=>f.map(v=>v&&typeof v==='object'?null:v)));
@@ -13551,7 +13583,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v108';
+const VERSION_APP='v109';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
