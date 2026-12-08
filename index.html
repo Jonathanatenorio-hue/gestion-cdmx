@@ -13619,7 +13619,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v111';
+const VERSION_APP='v112';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
@@ -13913,7 +13913,6 @@ async function vistaInicio(){
   <div class="head"><div><h1>${saludo}${nombre?', '+esc(nombre.charAt(0)+nombre.slice(1).toLowerCase()):''}</h1>
     <p>${fechaLarga.charAt(0).toUpperCase()+fechaLarga.slice(1)}</p></div>
     <button class="btn btn-sm" id="ini-rec">Actualizar</button></div>
-  ${S.perfil?.id==='43217054-599e-4758-8499-9a9d061e7389'?`<div style="margin:0 0 16px;padding:14px 18px;border-radius:var(--r-md,12px);background:linear-gradient(90deg,#C8102E,#E0384F);color:#fff;font-weight:700;font-size:17px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 14px rgba(200,16,46,.25)"><span style="font-size:24px">⚽</span>El chikilín le va al Toluca 😈🔴</div>`:''}
   <div class="dash">
     <button class="tile w6" data-ir="checar">
       <div class="tt"><span class="ico ok">${ico('checar')}</span>Asistencia de hoy</div>
