@@ -9845,6 +9845,64 @@ async function pintarComision(emp, mes, esAg){
     $('#sim-r').innerHTML=add.length?`Con ${add.length} más: <b>${money(tot)}</b> <span class="p p-ok">+${money(tot-c.comision)}</span><small>${n} ventas en el mes</small>`:'<small>Suma ventas para ver cuánto ganarías.</small>'; };
   el.querySelectorAll('[data-sim]').forEach(b=>b.onclick=()=>{ const p=b.dataset.sim; extra[p]=Math.max(0,(extra[p]||0)+Number(b.dataset.d)); $('#sim-'+p).textContent=extra[p]; sim(); });
   sim();
+  if(esAg) barraConfirmaComision(el, String(mes).slice(0,7), 'agente', c.comision);
+}
+/* ---------- Confirmar comisión o meter aclaración (SQL carga_auto / confirmacion_comisiones) ---------- */
+async function barraConfirmaComision(el, mes, tipo, monto){
+  if(!el||!mes) return;
+  const hoyMes=hoyMexico().slice(0,7);
+  let caja=el.querySelector('.com-conf'); if(!caja){ caja=document.createElement('div'); caja.className='com-conf'; el.appendChild(caja); }
+  caja.style.cssText='margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  const nomM=new Date(mes+'-15T12:00:00').toLocaleDateString('es-MX',{month:'long',year:'numeric'});
+  if(mes>=hoyMes){ caja.innerHTML=`<span style="color:var(--txt-2)">Cuando cierre ${esc(nomM)} vas a poder confirmar aquí tu monto o meter una aclaración.</span>`; return; }
+  const {data:x}=await sb.from('comision_confirmaciones').select('*').eq('empleado_id',S.perfil?.empleado_id||-1).eq('mes',mes).eq('tipo',tipo).maybeSingle();
+  const igual=x&&Math.abs(Number(x.monto)-Number(monto))<0.01;
+  const botones=`<span style="flex:1;min-width:220px">¿Estás de acuerdo con tu comisión de <b>${esc(nomM)}</b> por <b>${money(monto)}</b>?</span>
+    <button class="btn btn-sm btn-p" data-cc="si">Confirmo el monto</button><button class="btn btn-sm" data-cc="no">Tengo una aclaración</button>`;
+  if(!x) caja.innerHTML=botones;
+  else if(x.estado==='confirmada'&&igual) caja.innerHTML=`<span class="p p-ok">Confirmada</span><span style="color:var(--txt-2)">Confirmaste ${money(x.monto)} el ${fecha(x.actualizado_en)}.</span><button class="btn btn-sm" data-cc="no" style="margin-left:auto">Tengo una aclaración</button>`;
+  else if(x.estado==='confirmada') caja.innerHTML=`<span class="p p-warn">El monto cambió</span><span style="color:var(--txt-2)">Confirmaste ${money(x.monto)}; hoy es ${money(monto)}.</span>`+botones.replace('<span style="flex:1;min-width:220px">','<span style="flex:1;min-width:220px;display:none">');
+  else if(x.estado==='aclaracion') caja.innerHTML=`<span class="p p-warn">Aclaración en revisión</span><span style="color:var(--txt-2);flex:1">“${esc(x.comentario||'')}” · Dirección te responde por aquí y en tus avisos.</span>`;
+  else caja.innerHTML=`<span class="p p-teal">Aclaración respondida</span><span style="flex:1"><b>Respuesta:</b> ${esc(x.respuesta||'')}</span><button class="btn btn-sm btn-p" data-cc="si">Confirmo el monto</button><button class="btn btn-sm" data-cc="no">Sigo con dudas</button>`;
+  caja.querySelectorAll('[data-cc]').forEach(b=>b.onclick=async()=>{
+    if(b.dataset.cc==='si'){
+      if(!confirm(`¿Confirmas tu comisión de ${nomM} por ${money(monto)}?`)) return;
+      const {error}=await sb.rpc('responder_comision',{p_mes:mes,p_tipo:tipo,p_monto:monto,p_confirma:true,p_comentario:null});
+      if(error) return toast(error.message,'bad'); toast('Gracias, quedó confirmada.','ok'); barraConfirmaComision(el,mes,tipo,monto); return;
+    }
+    const ov=modalCaja('ov-acl',`Aclaración de ${esc(nomM)}`,`
+      <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:10px">El monto que ves es <b>${money(monto)}</b>. Explica qué no te cuadra: folios que faltan, ventas que no son tuyas, el tramo, etc. Dirección lo revisa y te responde aquí.</div>
+      <textarea id="acl-txt" rows="5" style="${ESTILO_CAMPO};resize:vertical" placeholder="Ej. Me falta el folio 4109... del 28 de noviembre"></textarea>`,'Enviar aclaración');
+    $('#ov-acl-ok').onclick=async()=>{
+      const {error}=await sb.rpc('responder_comision',{p_mes:mes,p_tipo:tipo,p_monto:monto,p_confirma:false,p_comentario:$('#acl-txt').value});
+      if(error) return toast(error.message,'bad'); ov.classList.remove('on'); toast('Aclaración enviada a dirección.','ok'); barraConfirmaComision(el,mes,tipo,monto); };
+  });
+}
+async function pintarAclaracionesDir(cont, mes){
+  if(!cont||!S.direccion) return;
+  const [a,c]=await Promise.all([
+    sb.from('v_aclaraciones_comision').select('*').eq('estado','aclaracion').order('actualizado_en'),
+    sb.from('v_aclaraciones_comision').select('*').eq('mes',mes).order('nombre_completo')]);
+  if(a.error){ cont.innerHTML=''; return; }
+  const P=a.data||[], M=c.data||[], conf=M.filter(x=>x.estado==='confirmada').length, res=M.filter(x=>x.estado==='resuelta').length;
+  const nomM=k=>new Date(k+'-15T12:00:00').toLocaleDateString('es-MX',{month:'short',year:'numeric'});
+  cont.innerHTML=`<div class="tw" style="padding:16px 18px;margin-bottom:16px">
+    <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:${P.length?'10px':'0'}"><b style="font-size:14px">Confirmaciones de la gente</b>
+      <span style="font-size:12.5px;color:var(--txt-2)">${esc(nomM(mes))}: <b>${conf}</b> confirmaron · <b>${M.filter(x=>x.estado==='aclaracion').length}</b> con aclaración · ${res} resueltas</span>
+      ${P.length?`<span class="p p-warn" style="margin-left:auto">${P.length} aclaración${P.length===1?'':'es'} por responder</span>`:'<span class="p p-ok" style="margin-left:auto">Sin aclaraciones pendientes</span>'}</div>
+    ${P.length?`<table style="width:100%;font-size:13px"><thead><tr><th style="text-align:left">Persona</th><th>Mes</th><th class="num">Monto que vio</th><th style="text-align:left">Aclaración</th><th></th></tr></thead><tbody>
+      ${P.map(x=>`<tr><td><b>${esc(x.nombre_completo)}</b><div style="font-size:11px;color:var(--txt-2)">${x.tipo==='supervision'?'Supervisión':'Agente'} · ${fecha(x.actualizado_en)}</div></td>
+        <td>${esc(nomM(x.mes))}</td><td class="num">${money(x.monto)}</td><td style="font-size:12.5px">${esc(x.comentario||'')}</td>
+        <td class="num"><button class="btn btn-sm btn-p" data-acl="${x.id}">Responder</button></td></tr>`).join('')}</tbody></table>`:''}</div>`;
+  cont.querySelectorAll('[data-acl]').forEach(b=>b.onclick=()=>{
+    const x=P.find(y=>y.id===Number(b.dataset.acl));
+    const ov=modalCaja('ov-racl',`Responder a ${esc(nomCorto(x.nombre_completo))}`,`
+      <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:10px">${esc(nomM(x.mes))} · ${money(x.monto)}<br>“${esc(x.comentario||'')}”</div>
+      <textarea id="racl-txt" rows="5" style="${ESTILO_CAMPO};resize:vertical" placeholder="Qué se revisó y qué se corrige (si aplica)"></textarea>`,'Enviar respuesta');
+    $('#ov-racl-ok').onclick=async()=>{
+      const {error}=await sb.rpc('resolver_aclaracion_comision',{p_id:x.id,p_respuesta:$('#racl-txt').value});
+      if(error) return toast(error.message,'bad'); ov.classList.remove('on'); toast('Respuesta enviada.','ok'); pintarAclaracionesDir(cont,mes); };
+  });
 }
 /* ---------- Comisión de supervisión (SQL 207) ---------- */
 async function pintarComisionSup(mes){
@@ -9879,6 +9937,7 @@ async function pintarComisionSup(mes){
       ${(c.agentes||[]).map(a=>`<div class="sim-f" style="grid-template-columns:1fr auto"><span>${esc(nomCorto(a.nombre))}</span><b>${a.ventas}</b></div>`).join('')}
     </div>
   </div>`;
+  if(yo) barraConfirmaComision(el, String(mes).slice(0,7), 'supervision', c.comision);
 }
 
 async function pintarTramosEquipo(mes){
@@ -11217,6 +11276,7 @@ async function abrirAviso(n){
   if(n.ref_tipo==='incidencia'){ S.vr={tab:'incid',q:''}; S.vrInc={ver:'todas',sel:n.ref_id||null}; irA('ventas'); }
   if(n.ref_tipo==='expedientes'){ S.vr={tab:S.papelVentas==='factura'||S.direccion?'exped':'todas',q:''}; irA('ventas'); }
   if(n.ref_tipo==='dinamica'&&n.ref_id){ irA('dinamicas'); setTimeout(()=>abrirDinamica(n.ref_id),50); }
+  if(n.ref_tipo==='aclaracion_comision'){ irA(S.direccion?'comisiones':'misventas'); }
 }
 
 /* ============================================================
@@ -11348,6 +11408,7 @@ async function vistaComisionesRev(){
       ${r.confirmada?'<button class="btn" id="cr-reabrir">Reabrir</button>':`<button class="btn btn-p" id="cr-conf" ${L.length?'':'disabled'}>Confirmar revisión</button>`}</div></div>
   <div class="bar" style="gap:10px;margin:4px 0 14px"><select id="cr-mes" style="${sel}">${meses.map(m=>`<option value="${m}" ${m===t.mes?'selected':''}>Revisión de ${esc(nomMes(m))}</option>`).join('')}</select>
     ${r.confirmada?'<span class="p p-ok">Confirmada</span>':'<span class="p p-warn">Borrador · aún no se confirma</span>'}</div>
+  <div id="cr-acl"></div>
   <div class="kpis">
     <div class="kpi t"><span>Total a pagar</span><b>${money(r.total||0)}</b><small>${personas} persona${personas===1?'':'s'}</small></div>
     <div class="kpi ${arr?'w':''}"><span>Arrastre de meses anteriores</span><b>${money(arr)}</b><small>ventas que llegaron tarde a los archivos</small></div>
@@ -11365,6 +11426,7 @@ async function vistaComisionesRev(){
     <tr class="cr-det" id="crd-${i}" style="display:none"><td colspan="9"><div style="font-size:12px;columns:3;column-gap:24px">${(x.detalle||[]).map(d=>`<div>${esc(d.folio)} · ${fecha(d.fecha)} · ${esc((d.plan||'').replace(/^ATT /,''))}${d.renta!=null?' · '+money(d.renta):''}</div>`).join('')||'Sin ventas pagables'}</div></td></tr>`).join('')
     ||'<tr><td colspan="9" class="empty">Sin comisiones en esta revisión.</td></tr>'}</tbody></table></div>`;
   document.querySelectorAll('[data-cr]').forEach(tr=>tr.onclick=()=>{ const d=$('#crd-'+tr.dataset.cr); d.style.display=d.style.display==='none'?'':'none'; });
+  pintarAclaracionesDir($('#cr-acl'), t.mes);
   $('#cr-mes').onchange=e=>{ t.mes=e.target.value; vistaComisionesRev(); };
   if($('#cr-conf')) $('#cr-conf').onclick=async()=>{ if(!confirm(`¿Confirmar la revisión de ${nomMes(t.mes)} por ${money(r.total)}?\nQueda congelada y es la base para los arrastres.`)) return;
     const {error}=await sb.rpc('confirmar_revision_comisiones',{p_mes:t.mes}); if(error) return toast(error.message,'bad'); toast('Revisión confirmada.','ok'); vistaComisionesRev(); };
