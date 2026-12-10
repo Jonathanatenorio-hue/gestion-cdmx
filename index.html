@@ -9878,7 +9878,7 @@ async function barraConfirmaComision(el, mes, tipo, monto){
       if(error) return toast(error.message,'bad'); ov.classList.remove('on'); toast('Aclaración enviada a dirección.','ok'); barraConfirmaComision(el,mes,tipo,monto); };
   });
 }
-async function pintarAclaracionesDir(cont, mes){
+async function pintarAclaracionesDir(cont, mes, personas){
   if(!cont||!S.direccion) return;
   const [a,c]=await Promise.all([
     sb.from('v_aclaraciones_comision').select('*').eq('estado','aclaracion').order('actualizado_en'),
@@ -9890,6 +9890,12 @@ async function pintarAclaracionesDir(cont, mes){
     <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:${P.length?'10px':'0'}"><b style="font-size:14px">Confirmaciones de la gente</b>
       <span style="font-size:12.5px;color:var(--txt-2)">${esc(nomM(mes))}: <b>${conf}</b> confirmaron · <b>${M.filter(x=>x.estado==='aclaracion').length}</b> con aclaración · ${res} resueltas</span>
       ${P.length?`<span class="p p-warn" style="margin-left:auto">${P.length} aclaración${P.length===1?'':'es'} por responder</span>`:'<span class="p p-ok" style="margin-left:auto">Sin aclaraciones pendientes</span>'}</div>
+    ${(personas||[]).length?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:${P.length?'0 0 12px':'10px 0 0'}">${(personas||[]).map(p=>{
+        const tipo=p.esquema==='supervisor'?'supervision':'agente';
+        const m=M.find(y=>y.empleado_id===p.empleado_id&&y.tipo===tipo);
+        const cambio=m&&m.estado==='confirmada'&&Math.abs(Number(m.monto)-Number(p.a_pagar))>=0.01;
+        const [cls,txt]=!m?['','Sin responder']:cambio?['p-warn','Confirmó otro monto']:m.estado==='confirmada'?['p-ok','Confirmó']:m.estado==='aclaracion'?['p-warn','Aclaración']:['p-teal','Respondida'];
+        return `<span class="p ${cls}" title="${esc(p.nombre)} · ${money(p.a_pagar)}${m?' · '+fecha(m.actualizado_en):''}">${esc(nomCorto(p.nombre))} · ${txt}</span>`; }).join('')}</div>`:''}
     ${P.length?`<table style="width:100%;font-size:13px"><thead><tr><th style="text-align:left">Persona</th><th>Mes</th><th class="num">Monto que vio</th><th style="text-align:left">Aclaración</th><th></th></tr></thead><tbody>
       ${P.map(x=>`<tr><td><b>${esc(x.nombre_completo)}</b><div style="font-size:11px;color:var(--txt-2)">${x.tipo==='supervision'?'Supervisión':'Agente'} · ${fecha(x.actualizado_en)}</div></td>
         <td>${esc(nomM(x.mes))}</td><td class="num">${money(x.monto)}</td><td style="font-size:12.5px">${esc(x.comentario||'')}</td>
@@ -11403,9 +11409,9 @@ async function vistaComisionesRev(){
   const personas=new Set(L.filter(x=>Number(x.a_pagar)!==0).map(x=>x.empleado_id)).size;
   const sel=`padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);color:var(--txt)`;
   $('#main').innerHTML=`
-  <div class="head"><div><h1>Comisiones</h1><p>Revisión mensual: se paga lo que ya viene en los archivos de pago de ExpertCell. Lo que llega después se paga en la siguiente revisión, con su diferencia de tramo.</p></div>
+  <div class="head"><div><h1>Comisiones</h1><p>Revisión mensual: cuentan las ventas Terminadas del mes en el reporte diario de ExpertCell. Lo que ExpertCell ya pagó o falta por cobrar se sigue en Validación de pagos.</p></div>
     <div class="acts"><button class="btn" id="cr-exp" ${L.length?'':'disabled'}>Exportar revisión</button>
-      ${r.confirmada?'<button class="btn" id="cr-reabrir">Reabrir</button>':`<button class="btn btn-p" id="cr-conf" ${L.length?'':'disabled'}>Confirmar revisión</button>`}</div></div>
+      ${r.confirmada?'<button class="btn" id="cr-reabrir">Reabrir</button><button class="btn btn-p" id="cr-disp">Generar dispersión</button>':`<button class="btn btn-p" id="cr-conf" ${L.length?'':'disabled'}>Confirmar revisión</button>`}</div></div>
   <div class="bar" style="gap:10px;margin:4px 0 14px"><select id="cr-mes" style="${sel}">${meses.map(m=>`<option value="${m}" ${m===t.mes?'selected':''}>Revisión de ${esc(nomMes(m))}</option>`).join('')}</select>
     ${r.confirmada?'<span class="p p-ok">Confirmada</span>':'<span class="p p-warn">Borrador · aún no se confirma</span>'}</div>
   <div id="cr-acl"></div>
@@ -11426,7 +11432,18 @@ async function vistaComisionesRev(){
     <tr class="cr-det" id="crd-${i}" style="display:none"><td colspan="9"><div style="font-size:12px;columns:3;column-gap:24px">${(x.detalle||[]).map(d=>`<div>${esc(d.folio)} · ${fecha(d.fecha)} · ${esc((d.plan||'').replace(/^ATT /,''))}${d.renta!=null?' · '+money(d.renta):''}</div>`).join('')||'Sin ventas pagables'}</div></td></tr>`).join('')
     ||'<tr><td colspan="9" class="empty">Sin comisiones en esta revisión.</td></tr>'}</tbody></table></div>`;
   document.querySelectorAll('[data-cr]').forEach(tr=>tr.onclick=()=>{ const d=$('#crd-'+tr.dataset.cr); d.style.display=d.style.display==='none'?'':'none'; });
-  pintarAclaracionesDir($('#cr-acl'), t.mes);
+  pintarAclaracionesDir($('#cr-acl'), t.mes, L.filter(x=>x.esquema!=='dinamica'&&Number(x.a_pagar)>0));
+  if($('#cr-disp')){
+    const {data:ya}=await sb.from('dispersiones').select('id,estatus,total').eq('origen','comisiones').eq('nota','Revisión de comisiones '+t.mes).neq('estatus','cancelada').maybeSingle();
+    const b=$('#cr-disp');
+    if(ya){ b.textContent=`Ver dispersión (${ya.estatus})`; b.classList.remove('btn-p'); b.onclick=()=>{ S.selDisp=ya.id; irA('dispersion'); }; }
+    else b.onclick=async()=>{
+      const f=prompt(`Fecha en que cae el pago de las comisiones de ${nomMes(t.mes)} (AAAA-MM-DD)`,hoyMexico());
+      if(f===null) return;
+      const {data,error}=await sb.rpc('generar_dispersion_comisiones',{p_mes:t.mes,p_fecha_pago:f||null});
+      if(error) return toast(error.message,'bad');
+      toast('Dispersión de comisiones creada. Revísala y autorízala.','ok'); S.selDisp=data; irA('dispersion'); };
+  }
   $('#cr-mes').onchange=e=>{ t.mes=e.target.value; vistaComisionesRev(); };
   if($('#cr-conf')) $('#cr-conf').onclick=async()=>{ if(!confirm(`¿Confirmar la revisión de ${nomMes(t.mes)} por ${money(r.total)}?\nQueda congelada y es la base para los arrastres.`)) return;
     const {error}=await sb.rpc('confirmar_revision_comisiones',{p_mes:t.mes}); if(error) return toast(error.message,'bad'); toast('Revisión confirmada.','ok'); vistaComisionesRev(); };
@@ -13681,7 +13698,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v112';
+const VERSION_APP='v113';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
