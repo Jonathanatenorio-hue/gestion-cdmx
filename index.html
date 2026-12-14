@@ -9104,7 +9104,7 @@ function abrirGastoCaja(sol,porComprar){
         ${porComprar.map(x=>`<option value="${x.id}">${esc(x.que)}</option>`).join('')}</select>`:'')}
     <label style="margin-top:12px">Categoría</label>
     <select id="gc-cat" style="${ESTILO_CAMPO}">${Object.entries(CAT_CAJA).map(([k,v])=>`<option value="${k}" ${sol&&k===(sol.categoria||'despensa')?'selected':''}>${v}</option>`).join('')}</select>
-    <div style="font-size:11.5px;color:var(--txt-3);margin-top:4px">Uber: uno por semana. Si hizo falta otro, lo registra dirección.</div>
+    <div style="font-size:11.5px;color:var(--txt-3);margin-top:4px">Uber: hasta 2 por semana (llevar expedientes y copias). Si hizo falta otro, lo registra dirección.</div>
     <label style="margin-top:12px">¿Qué se pagó?</label>
     <input id="gc-con" value="${sol?esc(sol.que):''}" placeholder="Ej. Uber a la oficina de ExpertCell con expedientes" style="${ESTILO_CAMPO}">
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
@@ -13698,7 +13698,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v113';
+const VERSION_APP='v114';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
