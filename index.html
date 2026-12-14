@@ -11283,6 +11283,7 @@ async function abrirAviso(n){
   if(n.ref_tipo==='expedientes'){ S.vr={tab:S.papelVentas==='factura'||S.direccion?'exped':'todas',q:''}; irA('ventas'); }
   if(n.ref_tipo==='dinamica'&&n.ref_id){ irA('dinamicas'); setTimeout(()=>abrirDinamica(n.ref_id),50); }
   if(n.ref_tipo==='aclaracion_comision'){ irA(S.direccion?'comisiones':'misventas'); }
+  if(n.ref_tipo==='evidencias'){ S.vr={tab:'todas',q:''}; irA('ventas'); }
 }
 
 /* ============================================================
@@ -13698,7 +13699,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v114';
+const VERSION_APP='v115';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
