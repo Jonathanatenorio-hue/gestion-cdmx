@@ -11035,6 +11035,10 @@ async function abrirVentaReg(id){
     acc.push(sec('4 · Evidencia de entrega',`
       ${v.evid_rechazo?`<div class="note" style="margin-bottom:12px;background:var(--bad-l);border-color:var(--bad)"><b style="color:var(--bad)">Facturación rechazó la evidencia</b>${esc(v.evid_rechazo)}</div>`:''}
       <div style="font-size:13px;color:var(--txt-2)">Cuando el cliente reciba, sube la foto donde se vea <b>la etiqueta con el número de guía</b>${v.guia_dhl?` (<b class="mono">${esc(v.guia_dhl)}</b>)`:''}. Al subirla la venta pasa a <b>Entregada</b>.</div>
+      ${v.guia_dhl?`<div style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span>Tu guía DHL: <b class="mono" style="font-size:15px">${esc(v.guia_dhl)}</b></span>
+        <button class="btn btn-sm" type="button" onclick="navigator.clipboard.writeText('${esc(v.guia_dhl)}');toast('Guía copiada.','ok')">Copiar</button>
+        <a class="btn btn-sm" target="_blank" rel="noopener" href="https://www.dhl.com/mx-es/home/rastreo.html?tracking-id=${encodeURIComponent(v.guia_dhl)}&submit=1">Rastrear en DHL</a></div>`:''}
       <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><label class="btn btn-p" style="margin:0">Subir evidencia<input type="file" accept="image/*,application/pdf" id="ev-f" style="display:none"></label><button class="btn" style="color:var(--bad)" id="inc-rec">Cliente requiere recolección</button></div>
       <div style="font-size:12px;color:var(--txt-3);margin-top:8px">Si el cliente se echó para atrás o no recibió lo que pidió, marca recolección: la venta regresa a mesa de control con el motivo.</div>`));
   }
@@ -13699,7 +13703,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v115';
+const VERSION_APP='v116';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
