@@ -10963,6 +10963,11 @@ async function abrirVentaReg(id){
   const ck=v.checklist||{}, cz=v.cierre||{};
   const viejos=Object.values(docs).filter(d=>d.tipo!=='evidencia_entrega');
   const solover=!mesa&&!perla&&!esDueno;
+  const evD=docs.evidencia_entrega, evImg=evD&&/\.(jpe?g|png|webp|heic)$/i.test(evD.path||'');
+  const evHTML=evD?sec('Evidencia de entrega',`<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      ${evImg?`<img id="ev-mini" data-ver="${esc(evD.path)}" alt="Evidencia" style="width:120px;height:120px;object-fit:cover;border-radius:var(--r-sm);border:1px solid var(--line);cursor:pointer;background:var(--line-2)">`:''}
+      <div><button class="btn btn-p" data-ver="${esc(evD.path)}">Ver evidencia</button>
+        <div style="font-size:12px;color:var(--txt-3);margin-top:6px">${evImg?'Foto':'PDF'} subida ${evD.subido_en?fh(evD.subido_en):''}${v.guia_dhl?` · guía <b class="mono">${esc(v.guia_dhl)}</b>`:''}${v.dn?` · DN <b class="mono">${esc(v.dn)}</b>`:''}</div></div></div>`):'';
 
   $('#main').innerHTML=`
   <div class="head"><div><h1>Venta ${esc(v.folio||'#'+v.id)}</h1>
@@ -10970,6 +10975,7 @@ async function abrirVentaReg(id){
     <div class="acts"><button class="btn" id="vf-volver">← Ventas</button></div></div>
   <div class="grid">
     ${lineaVentaHTML(v)}
+    ${evHTML}
     ${candadosHTML(v)}
     ${incidenciasVentaHTML(INC)}
     ${verifHTML}
@@ -10981,7 +10987,7 @@ async function abrirVentaReg(id){
       ${dato('Estatus en Global',esc(v.envio_estatus||''))}${dato('Envío',esc(guiaTxt||''))}${dato('Series en Global',esc([v.global_equipo_serie,v.global_sim_serie].filter(Boolean).join(' · ')))}</div>
       ${!v.global_back_office_en&&!v.envio_estatus&&v.pt?'<div style="font-size:12px;color:var(--txt-3);margin-top:10px">El PT todavía no aparece en el reporte de Detalle de Global. Los datos de Global se llenan solos al cargar el reporte.</div>':''}`)}
     <div id="vf-acciones" style="display:contents"></div>
-    ${viejos.length?sec('Documentos del flujo anterior',`<div style="display:flex;gap:8px;flex-wrap:wrap">${viejos.map(d=>`<button class="btn" data-ver="${esc(d.path)}">${esc((DOCS_VENTA.find(x=>x[0]===d.tipo)||[0,d.tipo])[1])}</button>`).join('')}</div>`):''}
+    ${viejos.length&&(mesa||perla)?sec('Documentos del flujo anterior (ya no se piden)',`<div style="display:flex;gap:8px;flex-wrap:wrap">${viejos.map(d=>`<button class="btn" data-ver="${esc(d.path)}">${esc((DOCS_VENTA.find(x=>x[0]===d.tipo)||[0,d.tipo])[1])}</button>`).join('')}</div>`):''}
     ${(rb.data||[]).length?sec('Historial de la venta',`<div class="tw"><table class="vr-htab"><thead><tr><th>Acción</th><th>Fecha</th><th>Usuario</th></tr></thead><tbody>${(rb.data||[]).map(b=>`<tr><td><b style="font-size:13px">${esc(b.accion)}</b>${b.detalle?`<div style="font-size:11.5px;color:var(--txt-3)">${esc(b.detalle)}</div>`:''}</td><td style="white-space:nowrap;font-size:12.5px">${b.en?fh(b.en):'—'}</td><td style="font-size:12.5px">${esc(b.usuario||'')}${b.origen==='Global'?' <span class="p p-teal" style="font-size:10.5px">Global</span>':''}</td></tr>`).join('')}</tbody></table></div>`):''}
   </div>`;
   $('#vf-volver').onclick=volver;
@@ -11188,6 +11194,9 @@ async function abrirVentaReg(id){
     const w=window.open('','_blank');
     const {data,error}=await sb.storage.from('expedientes').createSignedUrl(b.dataset.ver,300);
     if(error){ w&&w.close(); return toast(error.message,'bad'); } if(w) w.location=data.signedUrl; else location.href=data.signedUrl; });
+
+  // Miniatura de la evidencia
+  if($('#ev-mini')) sb.storage.from('expedientes').createSignedUrl($('#ev-mini').dataset.ver,600).then(({data})=>{ if(data&&$('#ev-mini')) $('#ev-mini').src=data.signedUrl; });
 
   // Subir evidencia → Entregada
   if($('#ev-f')) $('#ev-f').onchange=async e=>{
@@ -13708,7 +13717,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v117';
+const VERSION_APP='v118';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
