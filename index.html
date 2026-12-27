@@ -11915,9 +11915,11 @@ async function vistaMiAsistencia(){
     <button class="btn btn-sm" data-rango="mespasado">Mes pasado</button>
     <button class="btn btn-sm" data-rango="90">Últimos 90 días</button>
   </div>
+  ${S.verComo?'':'<div id="ma-falta" style="margin-bottom:18px"></div>'}
   <div id="ma-cuerpo"><div class="empty">Cargando…</div></div>`;
 
   pintarVerComo(false, ()=>{ vistaMiAsistencia(); });
+  if(!S.verComo) pintarAvisoFalta();
   $('#ma-ver').onclick=()=>{ S.maDesde=$('#ma-d').value; S.maHasta=$('#ma-h').value; cargarMiAsistencia(); };
   document.querySelectorAll('[data-rango]').forEach(b=>b.onclick=()=>{
     const h=new Date(), r=b.dataset.rango;
@@ -11932,6 +11934,38 @@ async function vistaMiAsistencia(){
     cargarMiAsistencia();
   });
   cargarMiAsistencia();
+}
+
+/* Avisar falta + rescate del sábado por ventas */
+async function pintarAvisoFalta(){
+  const c=$('#ma-falta'); if(!c) return;
+  const {data:r}=await sb.rpc('mi_rescate_sabado'); const k=r||{};
+  const hoy=hoyMexico(), meta=k.meta||4, n=k.ventas||0, faltas=k.faltas||[], avisos=k.avisos||[];
+  const sinAviso=faltas.filter(f=>!f.avisada), hayF=faltas.length>0;
+  let estado='';
+  if(hayF){
+    if(sinAviso.length) estado=`<div style="color:var(--bad);font-weight:600">Tu sábado ${fecha(k.sabado)} cuenta como falta: no avisaste la falta del ${sinAviso.map(f=>fecha(f.fecha)).join(', ')} ese mismo día.</div>`;
+    else if(k.usado_mes) estado=`<div style="color:var(--bad);font-weight:600">Ya usaste tu rescate de este mes: el sábado ${fecha(k.sabado)} cuenta como falta.</div>`;
+    else estado=`<div style="font-weight:600">${n>=meta?'<span style="color:var(--ok)">✓ Ya tienes las ventas: tu sábado se recupera.</span>':`Recupera tu sábado ${fecha(k.sabado)}: llevas <b>${n} de ${meta}</b> ventas aprobadas esta semana. Te faltan ${meta-n}.`}</div>
+      <div style="height:8px;background:var(--line-2);border-radius:99px;margin-top:8px;overflow:hidden"><div style="height:100%;width:${Math.min(100,n/meta*100)}%;background:var(--ok)"></div></div>`;
+  }
+  c.innerHTML=`<div class="tile w12" style="cursor:default;transform:none">
+    <div class="tv-h"><b>¿Vas a faltar? Avísalo aquí</b></div>
+    <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:10px">Avisa <b>el mismo día o antes</b>. Si avisas y esa semana llegas a <b>${meta} ventas aprobadas por mesa</b>, tu sábado no cuenta como falta (una vez al mes). El día que faltas sí se descuenta. Si no avisas, no hay rescate.</div>
+    ${estado?`<div style="margin-bottom:12px;font-size:13px">${estado}</div>`:''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <div><label>Día que faltarás</label><input type="date" id="af-f" min="${hoy}" value="${hoy}" style="width:auto"></div>
+      <div style="flex:1;min-width:220px"><label>Motivo</label><input id="af-m" placeholder="Ej. cita médica"></div>
+      <button class="btn btn-p" id="af-ok">Avisar</button></div>
+    ${avisos.length?`<div style="font-size:12px;color:var(--txt-3);margin-top:8px">Avisos de esta semana: ${avisos.map(a=>fecha(a.fecha)+' ('+esc(a.motivo||'')+')').join(' · ')}</div>`:''}
+  </div>`;
+  $('#af-ok').onclick=async()=>{
+    const f=$('#af-f').value, m=$('#af-m').value.trim();
+    if(!m) return toast('Escribe el motivo.','bad');
+    const {data,error}=await sb.rpc('avisar_falta',{p_fecha:f,p_motivo:m});
+    if(error) return toast(error.message,'bad');
+    toast(data,'ok'); pintarAvisoFalta();
+  };
 }
 
 async function cargarMiAsistencia(){
@@ -13717,7 +13751,7 @@ function pintarDinamicaNiveles(el,d,A,jefe,yo,dias,errAv=''){
 
 /* La página se actualiza sola: si en el servidor hay una versión nueva,
    se recarga. Así nadie se queda checando con una copia vieja. */
-const VERSION_APP='v118';
+const VERSION_APP='v119';
 window.addEventListener('beforeunload',e=>{ if(S&&S.ventaSucia){ e.preventDefault(); e.returnValue=''; } });
 async function revisarVersion(){
   try{
